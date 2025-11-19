@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% block title %}Valorisation - Prix IRS{% endblock %}
+{% block content %}
+
+<!-- Section 1: Market Data & Calibration -->
+<div class="row mb-4">
+  <div class="col-lg-12">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h1 class="h5 mb-3">Section 1 : Courbe zéro-coupon et calibrage</h1>
+        <p class="text-muted mb-3">Source des données : {{ market.source }}</p>
+        
+        <!-- Market Data Table -->
+        <div class="table-responsive mb-4">
+          <table class="table table-sm table-striped">
+            <thead class="table-dark">
+              <tr>
+                <th>Échéance (ans)</th>
+                <th>Taux zéro (%)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for t, r in market.tenors|zip(market.rates) %}
+              <tr>
+                <td>{{ '{:.2f}'.format(t) }}</td>
+                <td>{{ '{:.3f}'.format(r * 100) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Calibration Button -->
+        <form method="post" action="/pricing" id="calibrationForm">
+          <input type="hidden" name="action" value="calibrate">
+          <button type="submit" class="btn btn-primary btn-lg" id="calibrateBtn">
+            <span class="btn-text">Calibrer les modèles</span>
+            <span class="spinner-border spinner-border-sm d-none" role="status"></span>
+            <span class="loading-text d-none">Calibrage en cours...</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Calibration Results -->
+{% if calibrated %}
+<div class="row">
+    <div class="mb-4">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h2 class="h6 mb-3">Paramètres calibrés</h2>
+        <div class="table-responsive">
+          <table class="table table-sm">
+            <tbody>
+              {% set vas=calibrated['Vasicek'] %}
+              <tr>
+                <td class="fw-bold">Vasicek</td>
+                <td>a = {{ '{:.4f}'.format(vas.a) }}</td>
+                <td>b = {{ '{:.4f}'.format(vas.b) }}</td>
+                <td>σ = {{ '{:.4f}'.format(vas.sigma) }}</td>
+                <td>r₀ = {{ '{:.4f}'.format(vas.r0) }}</td>
+              </tr>
+              {% set cir=calibrated['CIR'] %}
+              <tr>
+                <td class="fw-bold">CIR</td>
+                <td>a = {{ '{:.4f}'.format(cir.a) }}</td>
+                <td>b = {{ '{:.4f}'.format(cir.b) }}</td>
+                <td>σ = {{ '{:.4f}'.format(cir.sigma) }}</td>
+                <td>r₀ = {{ '{:.4f}'.format(cir.r0) }}</td>
+              </tr>
+              {% set hw=calibrated['Hull-White'] %}
+              <tr>
+                <td class="fw-bold">Hull-White</td>
+                <td>a = {{ '{:.4f}'.format(hw.a) }}</td>
+                <td>σ = {{ '{:.4f}'.format(hw.sigma) }}</td>
+                <td>r₀ = {{ '{:.4f}'.format(hw.r0) }}</td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        </div>
+      </div>
+    </div>
+
+
+  <div class="col-lg-12 mb-4">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h2 class="h6 mb-3">Graphiques de calibrage</h2>
+        {% if plots and plots.rates %}
+        <div class="row">
+        <div class="col-lg-6 mb-3">
+          <img src="data:image/png;base64,{{ plots.rates }}" class="img-fluid" alt="Courbe des taux">
+        </div>
+        <div class="col-lg-6 mb-3">
+          <img src="data:image/png;base64,{{ plots.discounts }}" class="img-fluid" alt="Facteurs d'actualisation">
+        </div>
+        </div>
+        {% else %}
+        <p class="text-muted">Les graphiques ne sont pas disponibles (matplotlib non installé)</p>
+        {% endif %}
+      </div>
+      </div>
+    </div>
+  </div>
+
+<!-- Short Rate Simulations -->
+{% if short_rate_plots and short_rate_plots|length > 0 %}
+<div class="row mb-4">
+  <div class="col-lg-12">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h2 class="h6 mb-3">Simulations du taux court r(t) - 10 chemins par modèle</h2>
+        <div class="row">
+          {% for name, plot in short_rate_plots.items() %}
+          <div class="col-lg-4 mb-3">
+            <img src="data:image/png;base64,{{ plot }}" class="img-fluid" alt="Simulation {{ name }}">
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Section 2: Swap Pricing -->
+<div class="row mb-4">
+  <div class="col-lg-12">
+    <div class="card shadow-sm border-primary">
+      <div class="card-body">
+        <h1 class="h5 mb-3">Section 2 : Valorisation du Swap</h1>
+        <p class="text-muted mb-3">Utilisez les paramètres calibrés pour valoriser un swap</p>
+        
+        <form method="post" action="/pricing" class="row g-3" id="pricingForm">
+          <input type="hidden" name="action" value="price_swap">
+          
+          <div class="col-md-3">
+            <label class="form-label">Notionnel</label>
+            <input type="number" step="1000" name="notional" value="{{ inputs.notional }}" class="form-control" required>
+          </div>
+          
+          <div class="col-md-3">
+            <label class="form-label">Échéance (ans)</label>
+            <input type="number" step="0.5" name="maturity" value="{{ inputs.maturity }}" class="form-control" required>
+          </div>
+          
+          <div class="col-md-3">
+            <label class="form-label">Fréquence</label>
+            <select name="frequency" class="form-select">
+              <option value="annual" {% if inputs.frequency == 'annual' %}selected{% endif %}>Annuelle</option>
+              <option value="semiannual" {% if inputs.frequency == 'semiannual' %}selected{% endif %}>Semestrielle</option>
+            </select>
+          </div>
+          
+          <div class="col-md-3">
+            <label class="form-label">Taux fixe K</label>
+            <input type="number" step="0.0001" name="fixed_rate" value="{{ inputs.fixed_rate }}" class="form-control" required>
+          </div>
+          
+          <div class="col-12">
+            <button type="submit" class="btn btn-success btn-lg" id="priceBtn">
+              <span class="btn-text">Valoriser le swap</span>
+              <span class="spinner-border spinner-border-sm d-none" role="status"></span>
+              <span class="loading-text d-none">Valorisation en cours...</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Swap Pricing Results -->
+{% if swap_values %}
+<div class="row mb-4">
+  <div class="col-lg-12">
+    <div class="card shadow-sm border-success">
+      <div class="card-body">
+        <h2 class="h6 mb-3">Résultats de valorisation</h2>
+        <div class="table-responsive">
+          <table class="table table-hover">
+            <thead class="table-success">
+              <tr>
+                <th>Modèle</th>
+                <th>Bras flottant</th>
+                <th>Bras fixe</th>
+                <th>Valeur nette</th>
+                <th>Taux par K*</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for name, outcome in swap_values.items() %}
+              <tr>
+                <td><strong>{{ name }}</strong></td>
+                <td>{{ '{:,.2f}'.format(outcome.floating_leg) }}</td>
+                <td>{{ '{:,.2f}'.format(outcome.fixed_leg) }}</td>
+                <td class="{% if outcome.net_value > 0 %}text-success{% else %}text-danger{% endif %}">
+                  <strong>{{ '{:,.2f}'.format(outcome.net_value) }}</strong>
+                </td>
+                <td>{{ '{:.4%}'.format(outcome.par_rate) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Summary Statistics -->
+        <div class="row mt-4">
+          <div class="col-md-4">
+            <div class="alert alert-info">
+              <strong>Notionnel:</strong> {{ '{:,.0f}'.format(inputs.notional) }}
+            </div>
+          </div>
+          <div class="col-md-4">
+            <div class="alert alert-info">
+              <strong>Échéance:</strong> {{ inputs.maturity }} ans
+            </div>
+          </div>
+          <div class="col-md-4">
+            <div class="alert alert-info">
+              <strong>Taux fixe:</strong> {{ '{:.2%}'.format(inputs.fixed_rate) }}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<script>
+// Loading state for calibration button
+document.getElementById('calibrationForm').addEventListener('submit', function() {
+  const btn = document.getElementById('calibrateBtn');
+  btn.querySelector('.btn-text').classList.add('d-none');
+  btn.querySelector('.spinner-border').classList.remove('d-none');
+  btn.querySelector('.loading-text').classList.remove('d-none');
+  btn.disabled = true;
+});
+
+// Loading state for pricing button
+const pricingForm = document.getElementById('pricingForm');
+if (pricingForm) {
+  pricingForm.addEventListener('submit', function() {
+    const btn = document.getElementById('priceBtn');
+    btn.querySelector('.btn-text').classList.add('d-none');
+    btn.querySelector('.spinner-border').classList.remove('d-none');
+    btn.querySelector('.loading-text').classList.remove('d-none');
+    btn.disabled = true;
+  });
+}
+</script>
+
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Accueil - Prix IRS{% endblock %}
+{% block content %}
+<div class="row">
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-body">
+        <h1 class="h4 mb-3">Plateforme de valorisation d'IRS</h1>
+        <p class="text-muted">
+          Cette application illustre la valorisation d'un swap taux fixe contre flottant en utilisant trois modèles de taux courts : Vasicek, CIR et Hull-White (1 facteur).
+        </p>
+        <p>
+          Vous pouvez saisir le notionnel, l'échéance, la fréquence des paiements, le taux fixe et les paramètres de modèle pour obtenir :
+        </p>
+        <ul>
+          <li>Valeur du bras flottant</li>
+          <li>Valeur du bras fixe</li>
+          <li>Valeur nette du swap</li>
+          <li>Taux par du swap</li>
+        </ul>
+        <a href="/pricing" class="btn btn-primary">Démarrer la valorisation</a>
+      </div>
+    </div>
+
+    <div class="card shadow-sm mt-4">
+      <div class="card-body">
+        <h2 class="h5 mb-3">Documentation du projet</h2>
+        <p>
+          <a href="{{ url_for('static', filename='rapport.pdf') }}" class="btn btn-outline-secondary" target="_blank">
+            <i class="bi bi-file-pdf"></i> Télécharger le rapport (PDF)
+          </a>
+        </p>
+      </div>
+    </div>
+
+    <div class="card shadow-sm mt-4">
+      <div class="card-body">
+        <h2 class="h5 mb-3">Contact</h2>
+        <p class="mb-1"><strong>Nom:</strong> Hassan EL QADI</p>
+        <p class="mb-1"><strong>Email:</strong> <a href="mailto:hassanelqadi3@gmail.com">hassanelqadi3@gmail.com</a></p>
+        <p class="mb-1"><strong>GitHub:</strong> <a href="https://github.com/hassanelq" target="_blank">hassanelq</a></p>
+        <p class="mb-1"><strong>LinkedIn:</strong> <a href="https://linkedin.com/in/el-qadi" target="_blank">el-qadi</a></p>
+        <p class="mb-1"><strong>Portfolio:</strong> <a href="https://elqadi.vercel.app/" target="_blank">elqadi.vercel.app</a></p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

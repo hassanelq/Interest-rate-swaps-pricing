@@ -1,0 +1,752 @@
+\documentclass[12pt,a4paper]{report}
+\input{preamble/prmbl}
+\usepackage[french]{babel} 
+\usepackage{mdframed}
+
+\begin{document}
+
+\begin{titlepage}
+
+\thispagestyle{empty}
+
+% En-tête avec les logos - taille optimisée
+\noindent
+\hfill%
+\begin{center}
+\begin{minipage}{0.7\textwidth}
+  \raggedleft
+  \includegraphics[width=10cm]{images/LogoIbnZohr.png}
+\end{minipage}
+\end{center}
+\vspace{1.8cm}
+
+% Code de formation
+\begin{flushright}
+ \large ENSA5/FID/2025-2026
+\end{flushright}
+
+\vspace{1cm}
+
+% Titre principal
+\begin{center}
+  \textbf{\Large Rapport de Projet Valorisation de courbes de taux}
+\end{center}
+
+
+\vspace{1cm}
+
+% Spécialité
+\begin{center}
+  \large Spécialité : \textbf{Finance et Ingénierie Décisionnelle}
+\end{center}
+
+\vspace{1cm}
+
+% Thème - TITRE AGRANDI
+\begin{center}
+   \large Intitulé :
+  
+  \vspace{0.4cm}
+  {\LARGE\bfseries Pricing des Interest Rate Swaps (IRS):\\
+  \vspace{0.4cm}
+  Sous Vasicek vs CIR vs Hull-White}
+\end{center}
+\vspace{1.8cm}
+\begin{center}    
+    \large Présenté par : \\
+    \textbf{Hassan EL QADI} 
+    \vspace{1cm}
+    
+     \large Sous la direction de : \\
+     Pr. Brahim EL ASRI 
+    \vspace{1cm}
+    
+  \textbf{Année universitaire 2025-2026} 
+\end{center}
+\end{titlepage}
+
+% Résumé
+\chapter*{Résumé}
+\addcontentsline{toc}{chapter}{Résumé}
+Ce projet étudie le calcul de la valeur d'un Interest Rate Swap (IRS) en utilisant trois modèles de taux courts : Vasicek, Cox–Ingersoll–Ross (CIR) et Hull–White. L'objectif est de comparer l'impact de chaque modèle sur la construction des facteurs d'actualisation, la valorisation des jambes fixe et flottante du swap, ainsi que le prix final de l'instrument. Une courbe de taux synthétique est utilisée comme point de départ, puis chaque modèle est calibré ou ajusté pour générer ses propres courbes d'actualisation. Les résultats obtenus permettent d'analyser les différences structurelles entre ces modèles, et d'illustrer leurs effets sur la valorisation d'un IRS.
+
+\clearpage
+
+%% Liste des figures
+%\listoffigures
+%\clearpage
+
+% Table des matières
+\tableofcontents
+\clearpage
+
+% Introduction
+\chapter*{Introduction}
+\addcontentsline{toc}{chapter}{Introduction}
+Les produits de taux d'intérêt constituent un pilier essentiel des marchés financiers. Parmi eux, l'Interest Rate Swap (IRS) occupe une place centrale, permettant aux institutions financières et aux entreprises de gérer leur exposition aux variations des taux d'intérêt. Dans sa forme standard, un IRS consiste en un échange entre un taux fixe et un taux variable. Sa valorisation dépend principalement des facteurs d'actualisation associés à la courbe de taux future.
+
+Les modèles de taux courts, tels que Vasicek, CIR et Hull–White, fournissent des cadres dynamiques cohérents permettant de générer des courbes d'actualisation à partir d'une équation stochastique décrivant l'évolution du taux court. Leur utilisation dans le pricing d'un IRS permet de comparer différentes dynamiques de taux, chacune possédant des propriétés spécifiques : moyenne réversion, volatilité dépendante du niveau du taux, ou capacité à reproduire directement la courbe initiale.
+
+Ce rapport présente une étude comparative du pricing d'un IRS sous ces trois modèles. Après une introduction théorique, nous implémentons les modèles, construisons les courbes associées et calculons la valeur du swap sous chaque dynamique. L'objectif est de mettre en évidence les différences concrètes de valorisation, ainsi que les limites et avantages de chaque modèle dans un contexte opérationnel.
+
+
+\chapter{Partie Théorique}
+
+\section{Les Interest Rate Swaps}
+
+\subsection{Définition et mécanisme général}
+
+Un \textit{Interest Rate Swap} (IRS) est un contrat financier par lequel deux contreparties s'accordent pour échanger des flux d'intérêts calculés sur un même notionnel, mais selon des conventions différentes. Dans sa forme la plus courante, il s'agit d'un échange entre une jambe à taux fixe et une jambe à taux variable.
+
+On note typiquement :
+\begin{itemize}
+    \item $N$ : le notionnel du swap ;
+    \item $\{T_0, T_1, \dots, T_n\}$ : les dates de paiement (échéances) ;
+    \item $K$ : le taux fixe du swap (appelé \textit{coupon} ou \textit{fixed rate}) ;
+    \item $L(T_{i-1}, T_i)$ : le taux variable (par exemple LIBOR ou EURIBOR) fixé à $T_{i-1}$ pour la période $[T_{i-1}, T_i]$ ;
+    \item $\alpha_i$ : la fraction d'année associée à la période $[T_{i-1}, T_i]$ selon la convention de day count.
+\end{itemize}
+
+Dans un \textit{payer swap}, la première contrepartie paie la jambe fixe et reçoit la jambe variable ; dans un \textit{receiver swap}, c'est l'inverse.
+
+\subsection{Flux de la jambe fixe}
+
+Les flux de la jambe fixe sont déterministes et donnés par :
+\[
+\text{Flux fixe à } T_i = N \times K \times \alpha_i, \quad i = 1, \dots, n.
+\]
+
+La valeur actuelle de la jambe fixe, en $t=0$, en utilisant une famille de facteurs d'actualisation $\{P(0,T_i)\}$, est :
+\[
+\text{FixLeg}(0) = N K \sum_{i=1}^n \alpha_i P(0,T_i).
+\]
+
+\subsection{Flux de la jambe variable}
+
+Les flux de la jambe variable dépendent d'un taux de référence $L(T_{i-1}, T_i)$ observé à chaque date de reset $T_{i-1}$. Le flux payé à la date $T_i$ est :
+\[
+\text{Flux variable à } T_i = N \times L(T_{i-1}, T_i) \times \alpha_i.
+\]
+
+Sous des hypothèses classiques (absence d'arbitrage, marché complet, taux $L(T_{i-1},T_i)$ cohérent avec la courbe de taux), la valeur actuelle de la jambe variable peut être reliée directement aux facteurs d'actualisation.  
+
+On utilise la relation entre les taux à terme (forward rates) et les facteurs d'actualisation :
+\[
+1 + L(0; T_{i-1}, T_i)\,\alpha_i = \frac{P(0,T_{i-1})}{P(0,T_i)}.
+\]
+En première approximation (ou en continu), on en déduit :
+\[
+L(0; T_{i-1}, T_i)\,\alpha_i = \frac{P(0,T_{i-1})}{P(0,T_i)} - 1.
+\]
+
+La valeur actuelle du $i$-ème flux variable est alors :
+\[
+\text{VA}_i = N\, \alpha_i\, L(0;T_{i-1},T_i)\, P(0,T_i)
+           = N \left( \frac{P(0,T_{i-1})}{P(0,T_i)} - 1 \right) P(0,T_i)
+           = N \big( P(0,T_{i-1}) - P(0,T_i) \big).
+\]
+
+En sommant sur toutes les périodes, on obtient :
+\[
+\text{FloatLeg}(0) 
+= \sum_{i=1}^n \text{VA}_i
+= N \sum_{i=1}^n \big( P(0,T_{i-1}) - P(0,T_i) \big).
+\]
+
+Cette somme est \emph{télescopique} :
+\[
+\sum_{i=1}^n \big( P(0,T_{i-1}) - P(0,T_i) \big)
+= P(0,T_0) - P(0,T_n).
+\]
+
+En supposant que le swap commence à la date actuelle $T_0 = 0$ (donc $P(0,T_0) = 1$), on obtient la formule classique :
+\[
+\text{FloatLeg}(0) = N \left( 1 - P(0,T_n) \right).
+\]
+
+Ainsi, sous les hypothèses d'absence d'arbitrage et de cohérence entre le taux de référence $L$ et la courbe de taux utilisée pour l'actualisation, la valeur actuelle de la jambe variable d'un swap qui démarre à $T_0 = 0$ s'écrit simplement comme la différence entre le notionnel et sa valeur actualisée à la dernière échéance.
+
+
+\subsection{Valorisation classique par courbe de taux}
+
+La valeur du swap en $t=0$ est donnée par :
+\[
+V_{\text{swap}}(0) = \text{FloatLeg}(0) - \text{FixLeg}(0).
+\]
+
+On définit le \textit{taux swap à parité} $K^\ast$ comme le taux pour lequel le swap a une valeur nulle :
+\[
+0 = N \left(1 - P(0,T_n)\right) - N K^\ast \sum_{i=1}^n \alpha_i P(0,T_i),
+\]
+soit
+\[
+K^\ast = \frac{1 - P(0,T_n)}{\sum_{i=1}^n \alpha_i P(0,T_i)}.
+\]
+
+Ainsi, la valorisation d'un IRS dépend entièrement des facteurs d'actualisation $P(0,T)$, qui peuvent être obtenus soit directement à partir d'une courbe de taux observée, soit à partir d'un modèle dynamique de taux d'intérêt.
+
+\section{Les modèles de taux courts}
+
+\subsection{Notion de taux court}
+
+Les modèles dits \textit{de taux courts} décrivent l'évolution stochastique du taux d'intérêt instantané $r_t$, aussi appelé \textit{taux court}. Intuitivement, $r_t$ représente le taux d'intérêt pour un emprunt infinitésimal sur une période infinitésimale à l'instant $t$.
+
+La dynamique du taux court est généralement donnée par une équation différentielle stochastique (EDS) de la forme :
+\[
+dr_t = \mu(t, r_t)\,dt + \sigma(t, r_t)\,dW_t,
+\]
+où $(W_t)_{t \geq 0}$ est un mouvement brownien (souvent sous une mesure risque-neutre appropriée), $\mu$ est la dérive et $\sigma$ la volatilité.
+
+\subsection{Lien entre taux court et facteurs d'actualisation}
+
+Étant donné un processus de taux court $(r_t)$, le facteur d'actualisation entre $t$ et $T$ est défini par :
+\[
+B(t,T) = \exp\left(-\int_t^T r_u \, du\right).
+\]
+
+Le prix d'une obligation zéro-coupon de maturité $T$ à la date $t$ est :
+\[
+P(t,T) = \mathbb{E}^Q\left[ \left. \exp\left(-\int_t^T r_u\,du \right) \right| \mathcal{F}_t \right],
+\]
+où $\mathbb{E}^Q$ désigne l'espérance sous la mesure risque-neutre $Q$.
+
+Les modèles de taux courts permettent donc de relier directement la dynamique de $r_t$ à la structure par terme des taux via les prix $P(t,T)$.
+
+\subsection{Cadre risque-neutre et absence d'arbitrage}
+
+Sous la mesure risque-neutre, la valorisation d'un actif financier contingent sur les taux d'intérêt peut s'écrire comme l'espérance actualisée de ses flux futurs. Le rôle du modèle de taux courts est alors de fournir :
+\begin{itemize}
+    \item une description stochastique de $r_t$,
+    \item des formules (fermées ou approchées) pour les prix des obligations zéro-coupon,
+    \item un cadre cohérent pour construire des courbes d'actualisation.
+\end{itemize}
+
+Dans ce contexte, la valorisation d'un IRS devient une application directe des facteurs d'actualisation $P(0,T)$ obtenus à partir du modèle.
+
+\section{Le modèle de Vasicek}
+
+\subsection{Dynamique}
+
+Le modèle de Vasicek (1977) est l’un des premiers modèles de taux courts à mean reversion.  
+Il décrit l’évolution du taux court $r_t$ par l’équation différentielle stochastique :
+
+\[
+dr_t = a(b - r_t)\,dt + \sigma\, dW_t,
+\]
+
+où :
+\begin{itemize}
+    \item $a>0$ est la vitesse de retour à la moyenne (\textit{mean reversion speed}) ;
+    \item $b$ est le niveau moyen de long terme (\textit{long-term mean}) ;
+    \item $\sigma>0$ est la volatilité instantanée ;
+    \item $W_t$ est un mouvement brownien sous la mesure risque-neutre $Q$.
+\end{itemize}
+
+Le processus est linéaire et admet une solution analytique.  
+La trajectoire s’écrit :
+
+\[
+r_t = r_0\,e^{-a t} + b(1 - e^{-at}) + \sigma \int_0^t e^{-a(t-s)}\, dW_s.
+\]
+
+C’est un processus d’Ornstein–Uhlenbeck en dimension 1.
+
+\subsection{Propriétés et interprétation}
+
+Le modèle présente plusieurs propriétés essentielles :
+\begin{itemize}
+    \item \textbf{Mean reversion :} le taux tend vers $b$, plus rapidement si $a$ est grand.
+    \item \textbf{Distribution gaussienne :} pour tout $t$, on a
+    \[
+    r_t \sim \mathcal{N}\!\left(r_0 e^{-at} + b(1-e^{-at}),\ \frac{\sigma^2}{2a}(1 - e^{-2at})\right).
+    \]
+    \item \textbf{Possibilité de taux négatifs :} conséquence directe de la normalité.
+\end{itemize}
+
+Les paramètres ont une interprétation intuitive :
+\begin{itemize}
+    \item $a$ détermine la vitesse à laquelle les taux reviennent vers $b$ ;
+    \item $b$ représente le niveau structurel moyen des taux ;
+    \item $\sigma$ régit l’ampleur des variations à court terme.
+\end{itemize}
+
+\subsection{Prix des obligations zéro-coupon}
+
+Le modèle Vasicek appartient à la classe des modèles affines :  
+le prix d’un zéro-coupon s’écrit sous la forme
+
+\[
+P(0,T) = \exp\big(A(0,T) - B(0,T)\, r_0\big),
+\]
+
+avec :
+
+\[
+B(0,T) = \frac{1 - e^{-aT}}{a},
+\]
+
+\[
+A(0,T) 
+= \left(b - \frac{\sigma^2}{2a^2}\right)(B(0,T) - T)
+    - \frac{\sigma^2}{4a} B(0,T)^2.
+\]
+
+La structure affinale permet un calcul immédiat des facteurs d’actualisation $P(0,T)$, élément indispensable pour valoriser un IRS.
+
+% =========================================================
+\section{Le modèle de Cox--Ingersoll--Ross (CIR)}
+
+\subsection{Dynamique}
+
+Le modèle CIR (1985) généralise Vasicek en faisant dépendre la volatilité du niveau des taux :
+
+\[
+dr_t = a(b - r_t)\,dt + \sigma \sqrt{r_t}\, dW_t.
+\]
+
+Il impose la positivité naturelle du taux court, ce qui est souvent souhaité dans les marchés pré-crise 2008.
+
+\subsection{Propriétés et interprétation}
+
+Les propriétés principales :
+\begin{itemize}
+    \item \textbf{Mean reversion :} identique à Vasicek.
+    \item \textbf{Positivité :} si la condition de Feller est satisfaite
+    \[
+    2ab \ge \sigma^2,
+    \]
+    alors $r_t > 0$ presque sûrement.
+    \item \textbf{Volatilité dépendante du niveau :}
+    \[
+    \text{Var}(dr_t) = \sigma^2 r_t\, dt,
+    \]
+    ce qui signifie :
+    \begin{itemize}
+        \item volatilité faible lorsque les taux sont bas ;
+        \item volatilité forte lorsque les taux augmentent.
+    \end{itemize}
+\end{itemize}
+
+Le processus CIR est lié à la distribution du chi-deux non centrée.  
+La distribution de $r_t$ est bien connue, ce qui facilite la calibration statistique.
+
+\subsection{Prix des obligations zéro-coupon}
+
+Comme Vasicek, CIR est un modèle affine :
+
+\[
+P(0,T) = \exp\left(A_{\text{CIR}}(T) - B_{\text{CIR}}(T)\,r_0\right),
+\]
+
+avec :
+
+\[
+\gamma = \sqrt{a^2 + 2\sigma^2},
+\]
+
+\[
+B_{\text{CIR}}(T) = 
+\frac{2 (e^{\gamma T} - 1)}
+{(\gamma + a) (e^{\gamma T} - 1) + 2\gamma},
+\]
+
+\[
+A_{\text{CIR}}(T) 
+= \frac{2ab}{\sigma^2}
+\ln\!\left(
+\frac{2\gamma e^{\frac{(a+\gamma)T}{2}}}
+{(\gamma + a)(e^{\gamma T} - 1)+2\gamma}
+\right).
+\]
+
+Ces expressions permettent d’obtenir directement les facteurs d’actualisation requis pour pricing IRS ou obligations.
+
+% =========================================================
+\section{Le modèle de Hull--White à un facteur}
+
+\subsection{Dynamique}
+
+Le modèle Hull--White 1F (1990) généralise Vasicek en introduisant une dérive temporelle $\theta(t)$ afin de reproduire exactement la courbe de taux initiale :
+
+\[
+dr_t = \big(\theta(t) - a r_t\big)\,dt + \sigma\, dW_t.
+\]
+
+\begin{itemize}
+    \item $a$ : vitesse de mean reversion ;
+    \item $\sigma$ : volatilité ;
+    \item $\theta(t)$ : fonction déterministe imposée par la courbe initiale.
+\end{itemize}
+
+Il s’agit d’un modèle \textbf{Gaussian short-rate}, très utilisé pour le pricing d’obligations, swaptions, caps/floors, etc.
+
+\subsection{Propriétés et calibration}
+
+Hull--White présente trois atouts essentiels :
+\begin{itemize}
+    \item \textbf{Reproduction exacte de la courbe initiale} $P_{\text{mkt}}(0,T)$ ;
+    \item \textbf{Formules fermées pour $P(0,T)$} ;
+    \item \textbf{Modèle très flexible}, compatible avec la calibration aux produits vanilles.
+\end{itemize}
+
+La fonction $\theta(t)$ s’obtient à partir du taux forward instantané $f(0,t)$ :
+\[
+\theta(t)
+= \frac{\partial f(0,t)}{\partial t}
++ a\, f(0,t)
++ \frac{\sigma^2}{2a} (1 - e^{-2at}).
+\]
+
+Elle garantit que le modèle génère la même courbe zéro-coupon initiale que celle observée sur le marché.
+
+\subsection{Prix des obligations zéro-coupon}
+
+Le zéro-coupon sous Hull--White est affine en $r_0$ :
+
+\[
+P(0,T)
+= A_{\text{HW}}(0,T)\,\exp\!\left( - B_{\text{HW}}(0,T)\, r_0\right),
+\]
+
+avec :
+
+\[
+B_{\text{HW}}(0,T) = \frac{1 - e^{-aT}}{a},
+\]
+
+et
+\[
+A_{\text{HW}}(0,T)
+= \ln P_{\text{mkt}}(0,T)
++ \frac{\sigma^2}{4a^3}(1 - e^{-aT})^2(1 - e^{-2aT}).
+\]
+
+Cette expression compacte est largement utilisée dans les implémentations pratiques, notamment dans les moteurs de pricing d’IRS.
+
+
+\section{Valorisation d'un IRS sous modèles de taux courts}
+
+\subsection{Expression de la valeur du swap via les facteurs d'actualisation}
+
+Comme rappelé au début du chapitre, la valeur d'un IRS en $t=0$ s'exprime en fonction des facteurs d'actualisation :
+\[
+V_{\text{swap}}(0) = N \left(1 - P(0,T_n)\right) - N K \sum_{i=1}^n \alpha_i P(0,T_i).
+\]
+
+Dans le cadre des modèles de taux courts, les prix $P(0,T_i)$ ne proviennent plus directement d'une courbe exogène, mais sont calculés à partir de la dynamique de $r_t$ :
+\[
+P(0,T_i) = \mathbb{E}^Q\left[ \exp\left(-\int_0^{T_i} r_u\,du\right)\right],
+\]
+ce qui donne, pour chaque modèle :
+\[
+P(0,T_i) = \exp\big(A(0,T_i) - B(0,T_i) r_0\big).
+\]
+
+\subsection{Approche \og courbe modèle \fg}
+
+Dans ce rapport, la valorisation d'un IRS sous Vasicek, CIR et Hull--White suit les étapes suivantes :
+\begin{enumerate}
+    \item Choisir ou calibrer les paramètres du modèle pour qu'il soit cohérent avec une courbe de taux initiale ;
+    \item Utiliser le modèle pour calculer $P(0,T_i)$ pour toutes les échéances du swap ;
+    \item Remplacer les facteurs d'actualisation dans la formule du swap :
+    \[
+    V_{\text{swap}}^{\text{modèle}}(0) = N \left(1 - P^{\text{modèle}}(0,T_n)\right) - N K \sum_{i=1}^n \alpha_i P^{\text{modèle}}(0,T_i).
+    \]
+\end{enumerate}
+
+\subsection{Comparaison des modèles}
+
+La différence entre les valorisations obtenues sous Vasicek, CIR et Hull--White provient de :
+\begin{itemize}
+    \item la forme de la dynamique du taux court ;
+    \item la structure de volatilité (constante, dépendante du niveau, fonction du temps) ;
+    \item la capacité (ou non) à fitter exactement la courbe de taux initiale.
+\end{itemize}
+
+L'étude numérique et comparative de ces effets sera présentée dans les parties suivantes du mémoire, en s'appuyant sur des implémentations concrètes des trois modèles et des calculs de prix d'IRS pour différents scénarios de marché.
+
+
+% ==============================
+% Chapitre : Partie Application
+% ==============================
+\chapter{Partie Application}
+
+\section{Environnement de développement}
+
+L'application a été développée en Python, en s'appuyant sur un ensemble de bibliothèques couramment utilisées en finance quantitative et pour le développement web léger :
+\begin{itemize}
+    \item \textbf{Python} comme langage principal ;
+    \item \texttt{NumPy} et \texttt{SciPy} pour le calcul scientifique, l'optimisation et la manipulation de vecteurs et de matrices ;
+    \item \texttt{Pandas} pour la gestion des séries temporelles et des données tabulaires (courbes de taux, échéanciers, etc.) ;
+    \item \texttt{Matplotlib} ou \texttt{Plotly} pour la visualisation des courbes et des résultats numériques ;
+    \item \texttt{Flask} pour la mise en place de l'interface web ;
+    \item éventuellement \texttt{Jinja2} pour les templates HTML utilisés par Flask.
+\end{itemize}
+
+Le code est organisé de manière modulaire afin de séparer clairement :
+\begin{itemize}
+    \item le \textit{noyau quantitatif} (modèles de taux, courbe, pricing) ;
+    \item la \textit{logique applicative} (gestion des scénarios, appels aux fonctions de pricing) ;
+    \item la \textit{couche présentation} (interface web).
+\end{itemize}
+
+\section{Architecture générale de la solution}
+
+\subsection{Organisation du projet}
+
+Le projet est structuré en plusieurs modules, regroupés dans un répertoire principal. Une organisation typique est la suivante :
+\begin{itemize}
+    \item \texttt{quant/} : contient le code lié aux modèles de taux et au pricing ;
+    \item \texttt{app/} : contient l'application Flask (routes, templates, fichiers statiques) ;
+    \item \texttt{data/} : fichiers de données (courbe de taux synthétique, paramètres de tests) ;
+    \item \texttt{notebooks/} : notebooks Jupyter utilisés pour les tests et la validation des implémentations ;
+    \item \texttt{run.py} : point d'entrée pour lancer le serveur Flask.
+\end{itemize}
+
+Cette séparation permet de tester indépendamment le noyau quantitatif avant de l'intégrer dans l'interface web, et facilite l'extension future du projet.
+
+\subsection{Flux de calcul}
+
+Le flux de calcul adopté peut être résumé en plusieurs étapes :
+\begin{enumerate}
+    \item lecture ou génération d'une courbe de taux initiale ;
+    \item choix d'un modèle de taux court (Vasicek, CIR ou Hull--White) et de ses paramètres ;
+    \item construction des facteurs d'actualisation $P(0,T)$ à partir du modèle choisi ;
+    \item génération de l'échéancier de l'Interest Rate Swap (dates, fractions d'année) ;
+    \item calcul de la valeur de la jambe fixe et de la jambe flottante ;
+    \item déduction de la valeur nette du swap ;
+    \item affichage ou restitution du résultat dans l'interface utilisateur.
+\end{enumerate}
+
+L'application web ne fait qu'orchestrer ces étapes en fonction des entrées fournies par l'utilisateur.
+
+\section{Implémentation du noyau quantitatif}
+
+\subsection{Construction de la courbe de taux}
+
+La première étape consiste à définir une courbe de taux initiale à partir de données synthétiques ou stylisées. Concrètement :
+\begin{itemize}
+    \item un ensemble de maturités $\{T_1, \dots, T_m\}$ est fixé (par exemple 1 an, 2 ans, \dots, 30 ans) ;
+    \item à chaque maturité est associé un taux zéro-coupon initial $R(0,T_j)$ ;
+    \item les facteurs d'actualisation correspondants sont obtenus via :
+    \[
+    P(0,T_j) = \exp\big(-R(0,T_j)\,T_j\big).
+    \]
+\end{itemize}
+
+Pour des maturités intermédiaires, une interpolation simple des taux zéro (linéaire ou spline) est utilisée. Le module dédié expose des fonctions du type :
+\begin{itemize}
+    \item \texttt{zero\_rate(T)} : retourne $R(0,T)$ ;
+    \item \texttt{discount\_factor(T)} : retourne $P(0,T)$.
+\end{itemize}
+
+Cette courbe sert de référence pour la comparaison avec les courbes générées par les modèles de taux courts, et éventuellement pour la calibration de ces modèles.
+
+\subsection{Implémentation des modèles de taux courts}
+
+Chaque modèle de taux court (Vasicek, CIR, Hull--White) est implémenté dans une classe séparée, avec une interface commune :
+\begin{itemize}
+    \item initialisation par les paramètres du modèle (par exemple $a$, $b$, $\sigma$ et éventuellement la courbe initiale pour Hull--White) ;
+    \item une méthode pour calculer le prix d'une obligation zéro-coupon $P(0,T)$ via les formules affines ;
+    \item une méthode de simulation de trajectoires du taux court, utile pour la validation ou des approches Monte Carlo.
+\end{itemize}
+
+De manière schématique, chaque classe fournit :
+\begin{itemize}
+    \item \texttt{bond\_price(0, T)} : calcule $P(0,T)$ ;
+    \item \texttt{generate\_curve()} : renvoie l'ensemble des facteurs d'actualisation sur les maturités d'intérêt ;
+    \item \texttt{simulate\_paths(...)} : simule des trajectoires $(r_t)$ sur un horizon donné.
+\end{itemize}
+
+Les formules explicites pour $P(0,T)$, dérivées dans la partie théorique, sont réutilisées directement dans ces méthodes, ce qui permet un calcul rapide et stable.
+
+\subsection{Valorisation de l'Interest Rate Swap}
+
+Sur la base de la courbe générée par un modèle donné, la valorisation de l'IRS suit la formule classique :
+\[
+V_{\text{swap}}(0) = N \left(1 - P(0,T_n)\right) - N K \sum_{i=1}^n \alpha_i P(0,T_i).
+\]
+
+L'implémentation pratique se déroule en plusieurs étapes :
+\begin{enumerate}
+    \item construire l'échéancier $\{T_0, T_1, \dots, T_n\}$ et les fractions d'année $\alpha_i$ ;
+    \item récupérer les facteurs d'actualisation $P(0,T_i)$ auprès du modèle choisi ;
+    \item calculer la jambe flottante :
+    \[
+    \text{FloatLeg}(0) = N \left(1 - P(0,T_n)\right) ;
+    \]
+    \item calculer la jambe fixe :
+    \[
+    \text{FixLeg}(0) = N K \sum_{i=1}^n \alpha_i P(0,T_i) ;
+    \]
+    \item en déduire la valeur du swap :
+    \[
+    V_{\text{swap}}(0) = \text{FloatLeg}(0) - \text{FixLeg}(0).
+    \]
+\end{enumerate}
+
+Le module de pricing expose des fonctions permettant de calculer :
+\begin{itemize}
+    \item le taux fixe à parité $K^\ast$ pour un swap donné ;
+    \item la valeur du swap pour un taux fixe donné $K$ ;
+    \item la valeur du swap sous chacun des trois modèles, afin de pouvoir les comparer.
+\end{itemize}
+
+\section{Études numériques}
+
+\subsection{Jeu de données et scénarios étudiés}
+
+Pour illustrer le comportement des modèles et leur impact sur la valorisation de l'IRS, plusieurs scénarios numériques sont construits :
+\begin{itemize}
+    \item un \textit{swap de référence} avec maturité donnée (par exemple 5 ans ou 10 ans), notionnel normalisé $N=1$ et fréquence de paiement annuelle ou semestrielle ;
+    \item différents niveaux de taux fixes $K$ autour du taux à parité $K^\ast$ ;
+    \item différentes configurations de paramètres pour chacun des modèles (valeurs typiques de $a$, $b$, $\sigma$).
+\end{itemize}
+
+Pour chaque scénario, la valeur du swap est calculée sous Vasicek, CIR et Hull--White, puis comparée à la valorisation obtenue directement à partir de la courbe de taux initiale.
+
+\subsection{Comparaison des modèles sur un swap donné}
+
+Une première série d'expériences consiste à fixer un swap (maturité, fréquence, taux fixe) et à comparer :
+\begin{itemize}
+    \item la valeur de la jambe fixe sous chaque modèle ;
+    \item la valeur de la jambe flottante ;
+    \item la valeur nette du swap.
+\end{itemize}
+
+De cette façon, on met en évidence :
+\begin{itemize}
+    \item les écarts d'actualisation induits par la dynamique du taux court ;
+    \item les différences structurelles entre les trois modèles (taux négatifs possibles sous Vasicek, positivité sous CIR, flexibilité de Hull--White).
+\end{itemize}
+
+Les résultats sont présentés sous forme de tableaux et de graphiques, avec en particulier :
+\begin{itemize}
+    \item la valeur du swap en fonction de $K$ pour chaque modèle ;
+    \item la courbe des facteurs d'actualisation $P(0,T)$ obtenue sous chaque modèle.
+\end{itemize}
+
+\subsection{Analyse de sensibilité}
+
+Une seconde série d'expériences consiste à étudier la sensibilité de la valorisation à certains paramètres des modèles :
+\begin{itemize}
+    \item variation de la volatilité $\sigma$ ;
+    \item variation de la vitesse de mean reversion $a$ ;
+    \item modification du niveau de long terme $b$.
+\end{itemize}
+
+Pour chaque paramètre, on observe l'effet sur :
+\begin{itemize}
+    \item la forme de la courbe d'actualisation générée par le modèle ;
+    \item la valeur de la jambe fixe et de la jambe flottante ;
+    \item la valeur nette du swap.
+\end{itemize}
+
+Ces analyses permettent d'interpréter économiquement les paramètres, et de comprendre dans quelles configurations un modèle est plus proche de la courbe initiale ou plus éloigné.
+
+\section{Interface web avec Flask}
+
+\subsection{Objectifs de l'application}
+
+L'interface web développée avec Flask a pour objectif de rendre l'étude des modèles plus interactive. Elle permet :
+\begin{itemize}
+    \item de saisir facilement les paramètres d'un IRS (maturité, taux fixe, notionnel, fréquence) ;
+    \item de choisir un modèle de taux court parmi Vasicek, CIR ou Hull--White ;
+    \item de visualiser la valeur du swap et les facteurs d'actualisation associés ;
+    \item de comparer rapidement les résultats obtenus sous différents modèles.
+\end{itemize}
+
+L'utilisateur peut ainsi expérimenter différents scénarios sans avoir à modifier directement le code source.
+
+\subsection{Structure de l'application Flask}
+
+L'application Flask s'organise de la façon suivante :
+\begin{itemize}
+    \item un fichier de configuration et un point d'entrée pour le serveur ;
+    \item un ensemble de \textit{routes} définissant les pages principales :
+    \begin{itemize}
+        \item page d'accueil présentant le projet ;
+        \item page de saisie des paramètres de l'IRS et du modèle choisi ;
+        \item page de résultats affichant la valeur du swap et des graphiques ;
+    \end{itemize}
+    \item des templates HTML, stylisés avec CSS, permettant d'afficher les formulaires et les résultats ;
+    \item un lien avec le noyau quantitatif : chaque requête de l'utilisateur déclenche un appel aux fonctions de pricing afin de calculer la valeur du swap.
+\end{itemize}
+
+Les résultats peuvent être présentés sous forme :
+\begin{itemize}
+    \item de texte (valeur du swap, décomposition jambe fixe / jambe flottante) ;
+    \item de graphiques (courbe des $P(0,T)$, valeur du swap en fonction de $K$) générés côté serveur ou client.
+\end{itemize}
+
+\subsection{Cas d'utilisation typiques}
+
+Quelques cas d'utilisation illustrent le fonctionnement de l'application :
+\begin{itemize}
+    \item l'utilisateur fixe un IRS standard (par exemple maturité 5 ans, paiements annuels) et compare sa valeur sous Vasicek et CIR ;
+    \item l'utilisateur varie le taux fixe $K$ et observe à partir de quel niveau le swap devient positif ou négatif sous chaque modèle ;
+    \item l'utilisateur modifie les paramètres du modèle (par exemple la volatilité $\sigma$) et visualise l'impact immédiat sur la valeur de l'IRS.
+\end{itemize}
+
+Ces cas d'usage démontrent la capacité de l'application à servir d'outil pédagogique et exploratoire pour la compréhension des modèles de taux courts et de leur impact sur la valorisation des Interest Rate Swaps.
+
+\clearpage
+
+% ==============================
+% Conclusion
+% ==============================
+\chapter*{Conclusion}
+\addcontentsline{toc}{chapter}{Conclusion}
+
+Ce travail a présenté une étude de la valorisation des Interest Rate Swaps sous trois modèles de taux courts : Vasicek, Cox--Ingersoll--Ross (CIR) et Hull--White. Après avoir introduit les notions fondamentales relatives aux swaps de taux et aux modèles de taux courts, nous avons dérivé les expressions des prix des obligations zéro-coupon dans chacun de ces cadres, puis montré comment ces prix permettent de construire les facteurs d'actualisation nécessaires au calcul de la valeur d'un IRS.
+
+Sur le plan numérique, nous avons implémenté les trois modèles, généré des courbes d'actualisation associées et évalué la valeur d'un swap standard sous différentes configurations de paramètres. Les résultats obtenus mettent en évidence plusieurs points :
+\begin{itemize}
+    \item le modèle de Vasicek offre une structure simple et analytiquement tractable, mais autorise des taux négatifs ;
+    \item le modèle CIR garantit la positivité des taux et une volatilité dépendante du niveau, au prix de formules légèrement plus complexes ;
+    \item le modèle Hull--White ajoute une fonction de dérive temporelle permettant de reproduire exactement la courbe de taux initiale, ce qui le rend particulièrement adapté dans un contexte de calibration à une structure par terme observée.
+\end{itemize}
+
+L'interface web développée avec Flask permet d'exploiter ces modèles de manière interactive, en donnant à l'utilisateur la possibilité de spécifier un swap, de choisir un modèle et de visualiser immédiatement les effets sur la valorisation. Cette couche applicative fait le lien entre la théorie mathématique, l'implémentation numérique et une utilisation pratique proche de l'environnement d'ingénierie financière.
+
+Plusieurs prolongements sont possibles. On peut notamment envisager :
+\begin{itemize}
+    \item la calibration systématique des modèles sur des données de marché réelles (swaps, swaptions) ;
+    \item l'extension à des modèles multifactoriels permettant de mieux capturer la dynamique des courbes de taux ;
+    \item l'ajout d'autres produits de taux (caps, floors, swaptions) afin de comparer l'impact des modèles sur une gamme plus large de dérivés.
+\end{itemize}
+
+En résumé, ce projet illustre comment des modèles de taux courts relativement simples peuvent être utilisés pour construire des courbes d'actualisation cohérentes et valoriser des Interest Rate Swaps, tout en fournissant un cadre flexible et extensible pour des études plus avancées en finance de taux.
+
+\clearpage
+
+% ==============================
+% Bibliographie
+% ==============================
+\begin{thebibliography}{99}
+\addcontentsline{toc}{chapter}{Bibliographie}
+
+\bibitem{brigo}
+D.~Brigo and F.~Mercurio,
+\newblock \emph{Interest Rate Models -- Theory and Practice},
+\newblock Springer Finance.
+
+\bibitem{hull}
+J.~C.~Hull,
+\newblock \emph{Options, Futures, and Other Derivatives},
+\newblock Pearson.
+
+\bibitem{bjork}
+T.~Bj\"ork,
+\newblock \emph{Arbitrage Theory in Continuous Time},
+\newblock Oxford University Press.
+
+\bibitem{filipovic}
+D.~Filipovi\'c,
+\newblock \emph{Term-Structure Models},
+\newblock Springer Finance.
+
+\end{thebibliography}
+
+
+\end{document}
