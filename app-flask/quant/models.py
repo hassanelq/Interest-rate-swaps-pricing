@@ -14,8 +14,8 @@ from quant.curve import YieldCurve
 class VasicekModel:
     """Vasicek model with closed-form bond prices."""
 
-    a: float
-    b: float
+    kappa: float  # mean reversion speed (renamed from 'a')
+    theta: float  # long-term mean (renamed from 'b')
     sigma: float
     r0: float
 
@@ -23,12 +23,22 @@ class VasicekModel:
         """Return P(0, T) for the Vasicek model."""
         if T <= 0:
             return 1.0
-        B = (1 - np.exp(-self.a * T)) / self.a
-        A = np.exp(
-            (self.b - (self.sigma**2) / (2 * self.a**2)) * (B - T)
-            - (self.sigma**2 / (4 * self.a)) * (B**2)
-        )
+        B = (1 - np.exp(-self.kappa * T)) / self.kappa
+        term1 = (self.theta - (self.sigma**2) / (2 * self.kappa**2)) * (B - T)
+        term2 = (self.sigma**2 / (4 * self.kappa)) * (B**2)
+        A = np.exp(term1 - term2)
         return float(A * np.exp(-B * self.r0))
+    
+    def discount_factor(self, T: float) -> float:
+        """Alias for bond_price for consistency."""
+        return self.bond_price(T)
+    
+    def zero_rate(self, T: float) -> float:
+        """Return zero rate R(0,T) from discount factor."""
+        if T == 0:
+            return self.r0
+        P = self.bond_price(T)
+        return float(-np.log(P) / T)
 
     def simulate_paths(self, T: float, n_steps: int = 100, n_paths: int = 10) -> tuple:
         """Simulate short rate paths using Euler-Maruyama scheme.
@@ -44,7 +54,7 @@ class VasicekModel:
         for i in range(n_steps):
             dW = np.random.randn(n_paths) * np.sqrt(dt)
             paths[:, i + 1] = (
-                paths[:, i] + self.a * (self.b - paths[:, i]) * dt + self.sigma * dW
+                paths[:, i] + self.kappa * (self.theta - paths[:, i]) * dt + self.sigma * dW
             )
 
         return time_grid, paths
@@ -54,8 +64,8 @@ class VasicekModel:
 class CIRModel:
     """Cox-Ingersoll-Ross model bond pricing."""
 
-    a: float
-    b: float
+    kappa: float  # mean reversion speed (renamed from 'a')
+    theta: float  # long-term mean (renamed from 'b')
     sigma: float
     r0: float
 
@@ -63,35 +73,29 @@ class CIRModel:
         """Return P(0, T) using the affine CIR solution."""
         if T <= 0:
             return 1.0
-
-        # CIR bond pricing formula
-        gamma = np.sqrt(self.a**2 + 2 * self.sigma**2)
-
-        # Check for numerical stability
-        gamma_T = gamma * T
-
-        # Use stable computation
-        if gamma_T > 50:  # For large values, use approximation
-            # exp(gamma*T) >> 1, so simplify
-            B = 2.0 / (self.a + gamma)
-            log_A_term = (2 * self.a * self.b / self.sigma**2) * (
-                np.log(2 * gamma) - np.log(self.a + gamma) + (self.a + gamma) * T / 2
-            )
-        else:
-            # Standard formula
-            exp_gamma_T = np.exp(gamma_T)
-            denominator = (self.a + gamma) * (exp_gamma_T - 1) + 2 * gamma
-            B = 2 * (exp_gamma_T - 1) / denominator
-
-            log_A_term = (2 * self.a * self.b / self.sigma**2) * (
-                np.log(2 * gamma) + (self.a + gamma) * T / 2 - np.log(denominator)
-            )
-
-        # Compute bond price
-        price = np.exp(log_A_term - B * self.r0)
-
-        # Sanity check to avoid unrealistic values
-        return float(np.clip(price, 0.001, 1.5))
+        
+        k, theta, s = self.kappa, self.theta, self.sigma
+        h = np.sqrt(k**2 + 2*s**2)
+        
+        exp_hT = np.exp(h * T)
+        numerator = 2*h * np.exp((k + h) * T / 2)
+        denominator = 2*h + (k + h) * (exp_hT - 1)
+        
+        A = (numerator / denominator) ** (2*k*theta / s**2)
+        B = (2 * (exp_hT - 1)) / denominator
+        
+        return float(A * np.exp(-B * self.r0))
+    
+    def discount_factor(self, T: float) -> float:
+        """Alias for bond_price for consistency."""
+        return self.bond_price(T)
+    
+    def zero_rate(self, T: float) -> float:
+        """Return zero rate R(0,T) from discount factor."""
+        if T == 0:
+            return self.r0
+        P = self.bond_price(T)
+        return float(-np.log(P) / T)
 
     def simulate_paths(self, T: float, n_steps: int = 100, n_paths: int = 10) -> tuple:
         """Simulate short rate paths using Euler-Maruyama scheme with reflection.
@@ -106,7 +110,7 @@ class CIRModel:
 
         for i in range(n_steps):
             dW = np.random.randn(n_paths) * np.sqrt(dt)
-            drift = self.a * (self.b - paths[:, i]) * dt
+            drift = self.kappa * (self.theta - paths[:, i]) * dt
             diffusion = self.sigma * np.sqrt(np.maximum(paths[:, i], 0)) * dW
             paths[:, i + 1] = np.maximum(paths[:, i] + drift + diffusion, 1e-6)
 
@@ -115,10 +119,11 @@ class CIRModel:
 
 @dataclass
 class HullWhiteModel:
-    """Hull-White (1-factor) model calibrated to an input curve."""
+    """Hull-White (1-factor) model with constant theta (simplified)."""
 
-    a: float
+    a: float  # mean reversion speed
     sigma: float
+    theta: float  # constant theta (simplified version)
     r0: float
     curve: Optional[YieldCurve] = None
 
@@ -127,22 +132,34 @@ class HullWhiteModel:
             self.curve = YieldCurve()
 
     def bond_price(self, T: float) -> float:
-        """Approximate P(0, T) using convexity-adjusted discounting."""
+        """Return P(0, T) using simplified HW with constant theta."""
         if T <= 0:
             return 1.0
-        B = (1 - np.exp(-self.a * T)) / self.a
-        base_df = self.curve.discount_factor(T)
-        # Approximate integral_0^T B(u)^2 du for HW with constant parameters.
-        variance = (self.sigma**2 / (2 * self.a**3)) * (
-            2 * self.a * T + 4 * np.exp(-self.a * T) - np.exp(-2 * self.a * T) - 3
-        )
-        adjustment = np.exp(0.5 * variance - B * self.r0)
-        return float(base_df * adjustment)
+        a, s, theta = self.a, self.sigma, self.theta
+        B = (1 - np.exp(-a * T)) / a
+        
+        # Using Vasicek-like form with constant theta
+        term1 = (theta - (s**2)/(2*a**2)) * (B - T)
+        term2 = (s**2)/(4*a) * (B**2)
+        A = np.exp(term1 - term2)
+        
+        return float(A * np.exp(-B * self.r0))
+    
+    def discount_factor(self, T: float) -> float:
+        """Alias for bond_price for consistency."""
+        return self.bond_price(T)
+    
+    def zero_rate(self, T: float) -> float:
+        """Return zero rate R(0,T) from discount factor."""
+        if T == 0:
+            return self.r0
+        P = self.bond_price(T)
+        return float(-np.log(P) / T)
 
     def simulate_paths(self, T: float, n_steps: int = 100, n_paths: int = 10) -> tuple:
         """Simulate short rate paths using Euler-Maruyama scheme.
 
-        Note: Simplified simulation without time-dependent theta(t).
+        Note: Simplified simulation with constant theta.
 
         Returns:
             (time_grid, paths) where paths has shape (n_paths, n_steps+1)
@@ -152,13 +169,10 @@ class HullWhiteModel:
         paths = np.zeros((n_paths, n_steps + 1))
         paths[:, 0] = self.r0
 
-        # Approximate theta as constant (simplified)
-        theta = self.r0 * self.a
-
         for i in range(n_steps):
             dW = np.random.randn(n_paths) * np.sqrt(dt)
             paths[:, i + 1] = (
-                paths[:, i] + (theta - self.a * paths[:, i]) * dt + self.sigma * dW
+                paths[:, i] + (self.theta - self.a * paths[:, i]) * dt + self.sigma * dW
             )
 
         return time_grid, paths

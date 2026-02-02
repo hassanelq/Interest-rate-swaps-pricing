@@ -57,16 +57,16 @@
               {% set vas=calibrated['Vasicek'] %}
               <tr>
                 <td class="fw-bold">Vasicek</td>
-                <td>a = {{ '{:.4f}'.format(vas.a) }}</td>
-                <td>b = {{ '{:.4f}'.format(vas.b) }}</td>
+                <td>κ (kappa) = {{ '{:.4f}'.format(vas.kappa) }}</td>
+                <td>θ (theta) = {{ '{:.4f}'.format(vas.theta) }}</td>
                 <td>σ = {{ '{:.4f}'.format(vas.sigma) }}</td>
                 <td>r₀ = {{ '{:.4f}'.format(vas.r0) }}</td>
               </tr>
               {% set cir=calibrated['CIR'] %}
               <tr>
                 <td class="fw-bold">CIR</td>
-                <td>a = {{ '{:.4f}'.format(cir.a) }}</td>
-                <td>b = {{ '{:.4f}'.format(cir.b) }}</td>
+                <td>κ (kappa) = {{ '{:.4f}'.format(cir.kappa) }}</td>
+                <td>θ (theta) = {{ '{:.4f}'.format(cir.theta) }}</td>
                 <td>σ = {{ '{:.4f}'.format(cir.sigma) }}</td>
                 <td>r₀ = {{ '{:.4f}'.format(cir.r0) }}</td>
               </tr>
@@ -75,8 +75,8 @@
                 <td class="fw-bold">Hull-White</td>
                 <td>a = {{ '{:.4f}'.format(hw.a) }}</td>
                 <td>σ = {{ '{:.4f}'.format(hw.sigma) }}</td>
+                <td>θ = {{ '{:.4f}'.format(hw.theta) }}</td>
                 <td>r₀ = {{ '{:.4f}'.format(hw.r0) }}</td>
-                <td></td>
               </tr>
             </tbody>
           </table>

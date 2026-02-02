@@ -78,12 +78,19 @@ def fetch_market_curve() -> MarketCurve:
 
         return MarketCurve(tenors=tenors, rates=rates, source=source)
     except Exception as e:
-        # Fallback to synthetic curve
-        curve = YieldCurve()
+        # Fallback to default US Treasury par yields
+        maturities = [0.083, 0.125, 0.167, 0.25, 0.333, 0.5, 1, 2, 3, 5, 7, 10, 20, 30]
+        par_yields = [0.0404, 0.0402, 0.0402, 0.0394, 0.0386, 0.0379,
+                      0.0365, 0.0355, 0.0356, 0.0368, 0.0387, 0.0410, 0.0468, 0.0473]
+        
+        # Bootstrap to get zero rates
+        from quant.curve import bootstrap_yield_curve
+        zero_rates = bootstrap_yield_curve(np.array(maturities), np.array(par_yields))
+        
         return MarketCurve(
-            tenors=curve.tenors,
-            rates=curve.rates,
-            source="Courbe synthétique (fallback)",
+            tenors=maturities,
+            rates=zero_rates.tolist(),
+            source="U.S. Treasury (Default Data - Bootstrapped from Par Yields)",
         )
 
 
@@ -91,10 +98,17 @@ def _fit_vasicek(tenors: List[float], discounts: np.ndarray) -> VasicekModel:
     """Calibrate Vasicek model by least-squares on discount factors."""
 
     def objective(x: np.ndarray) -> np.ndarray:
-        a, b, sigma, r0 = x
-        model = VasicekModel(a=abs(a), b=b, sigma=abs(sigma), r0=r0)
+        kappa, theta, sigma, r0 = x
+        model = VasicekModel(kappa=abs(kappa), theta=theta, sigma=abs(sigma), r0=r0)
         model_df = np.array([model.bond_price(t) for t in tenors])
-        return model_df - discounts
+        
+        # Penalize invalid discount factors
+        if np.any(model_df <= 0) or np.any(model_df > 1):
+            return np.ones_like(discounts) * 1e10
+        
+        # Weighted error (more weight on longer maturities)
+        weights = np.sqrt(tenors)
+        return weights * (model_df - discounts)
 
     # Estimate r0 from the first discount factor
     first_discount = discounts[0]
@@ -103,19 +117,20 @@ def _fit_vasicek(tenors: List[float], discounts: np.ndarray) -> VasicekModel:
     if np.isnan(first_discount) or first_discount <= 0:
         first_discount = 0.95
 
-    r0_estimate = -np.log(first_discount) / first_tenor if first_tenor > 0 else 0.03
+    r0_estimate = -np.log(first_discount) / first_tenor if first_tenor > 0 else 0.04
     r0_init = np.clip(r0_estimate, 0.01, 0.1)
 
-    # Initial guess: [a, b, sigma, r0]
-    x0 = np.array([0.3, 0.04, 0.015, r0_init])
+    # Initial guess: [kappa, theta, sigma, r0]
+    x0 = np.array([0.3, 0.045, 0.02, r0_init])
 
     # Bounds: [lower bounds], [upper bounds]
     res = least_squares(
-        objective, x0, bounds=([0.05, 0.0, 0.005, 0.01], [2.0, 0.15, 0.05, 0.1])
+        objective, x0, bounds=([0.01, 0.02, 0.005, 0.01], [3.0, 0.08, 0.15, 0.1]),
+        max_nfev=500
     )
-    a, b, sigma, r0 = res.x
+    kappa, theta, sigma, r0 = res.x
     return VasicekModel(
-        a=float(abs(a)), b=float(b), sigma=float(abs(sigma)), r0=float(r0)
+        kappa=float(abs(kappa)), theta=float(theta), sigma=float(abs(sigma)), r0=float(r0)
     )
 
 
@@ -123,20 +138,28 @@ def _fit_cir(tenors: List[float], discounts: np.ndarray) -> CIRModel:
     """Calibrate CIR model parameters."""
 
     def objective(x: np.ndarray) -> np.ndarray:
-        a, b, sigma, r0 = x
-        model = CIRModel(a=abs(a), b=abs(b), sigma=abs(sigma), r0=abs(r0))
+        kappa, theta, sigma, r0 = x
+        model = CIRModel(kappa=abs(kappa), theta=abs(theta), sigma=abs(sigma), r0=abs(r0))
         model_df = np.array([model.bond_price(t) for t in tenors])
-        return model_df - discounts
+        
+        # Penalize invalid discount factors
+        if np.any(model_df <= 0) or np.any(model_df > 1):
+            return np.ones_like(discounts) * 1e10
+        
+        # Weighted error
+        weights = np.sqrt(tenors)
+        return weights * (model_df - discounts)
 
     first_discount = discounts[0]
     r0_init = np.clip(-np.log(first_discount) / tenors[0], 0.01, 0.1)
-    x0 = np.array([0.3, 0.04, 0.02, r0_init])
+    x0 = np.array([0.5, 0.045, 0.08, r0_init])
     res = least_squares(
-        objective, x0, bounds=([0.05, 0.01, 0.005, 0.01], [2.0, 0.15, 0.1, 0.1])
+        objective, x0, bounds=([0.01, 0.02, 0.01, 0.01], [3.0, 0.08, 0.3, 0.1]),
+        max_nfev=500
     )
-    a, b, sigma, r0 = res.x
+    kappa, theta, sigma, r0 = res.x
     return CIRModel(
-        a=float(abs(a)), b=float(abs(b)), sigma=float(abs(sigma)), r0=float(abs(r0))
+        kappa=float(abs(kappa)), theta=float(abs(theta)), sigma=float(abs(sigma)), r0=float(abs(r0))
     )
 
 
@@ -146,19 +169,30 @@ def _fit_hw(
     """Calibrate Hull-White model volatility and mean reversion."""
 
     def objective(x: np.ndarray) -> np.ndarray:
-        a, sigma = x
+        a, sigma, theta = x
         model = HullWhiteModel(
-            a=abs(a), sigma=abs(sigma), r0=base_curve.rates[0], curve=base_curve
+            a=abs(a), sigma=abs(sigma), theta=theta, r0=base_curve.rates[0], curve=base_curve
         )
         model_df = np.array([model.bond_price(t) for t in tenors])
-        return model_df - discounts
+        
+        # Penalize invalid discount factors
+        if np.any(model_df <= 0) or np.any(model_df > 1):
+            return np.ones_like(discounts) * 1e10
+        
+        # Weighted error
+        weights = np.sqrt(tenors)
+        return weights * (model_df - discounts)
 
-    x0 = np.array([0.3, 0.01])
-    res = least_squares(objective, x0, bounds=([0.05, 0.003], [1.5, 0.03]))
-    a, sigma = res.x
+    x0 = np.array([0.2, 0.015, 0.045])
+    res = least_squares(
+        objective, x0, bounds=([0.01, 0.005, 0.02], [2.0, 0.1, 0.08]),
+        max_nfev=500
+    )
+    a, sigma, theta = res.x
     return HullWhiteModel(
         a=float(abs(a)),
         sigma=float(abs(sigma)),
+        theta=float(theta),
         r0=base_curve.rates[0],
         curve=base_curve,
     )
